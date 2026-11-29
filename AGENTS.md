@@ -1,109 +1,93 @@
-# AGENTS.md — Context and Development Guidelines for MinePi
+# AGENTS.md — MinePi Architecture & Editing Guide
 
-## 1. Project Overview
-**MinePi** is a TUI/CLI utility written in Rust designed for rapid deployment, configuration, and monitoring of Minecraft servers on Linux, with a primary focus on single-board computers (SBCs: Raspberry Pi 3/4/5, Orange Pi, Rock Pi, etc.).
+## 1. Project Essence
+**MinePi** is a lightweight Rust **CLI/TUI** for deploying, tuning, modding, and monitoring Minecraft servers on **Linux hosts, VPS instances, and single-board computers (SBCs)** (Raspberry Pi 3/4/5, Orange Pi, Rock Pi, x86_64, ARM64) over SSH — with no Docker or GUI required.
 
-**Key Focus:**
-- **Minimal Setup Time:** UX inspired by [Prism Launcher](https://github.com/prismlauncher/PrismLauncher) — step-by-step server creation wizard, integrated mod search, and direct `.zip` modpack import from Prism Launcher.
-- **Maximum Performance on Low-End Hardware:** Automated selection of optimal Minecraft version, core (Paper/Purpur/Fabric + optimization mods), JVM flags, and `server.properties` parameters tailored to the specific SBC.
-- **SSH-First Operation:** Full terminal user interface (TUI) with arrow key navigation, completely independent of mouse and desktop graphical environments.
-
----
-
-## 2. Technology Stack (Rust)
-- **Language:** Rust (edition `2021` or `2024`, MSRV `1.80+`).
-- **TUI:** `ratatui` + `crossterm` (SSH support, proper terminal restoration on panic).
-- **Async & Networking:** `tokio` (full), `reqwest` (rustls-tls — essential for hassle-free ARM cross-compilation without system OpenSSL).
-- **System Monitoring:** `sysinfo` (host CPU/RAM and specific server PIDs), direct `/proc` inspection where needed.
-- **Serialization & Configs:** `serde`, `serde_json`, `toml`.
-- **Archives & Hashing:** `zip`, `sha1`/`sha2` (for mod hash verification via Modrinth API).
-- **CLI Arguments & Logs:** `clap` (derive), `tracing` + `tracing-appender` (logs written to a file, never to `stdout`/`stderr` while TUI is active).
-- **Target Architectures:** `aarch64-unknown-linux-gnu` (priority), `armv7-unknown-linux-gnueabihf`, `x86_64-unknown-linux-gnu`.
+**Core Goals:**
+- **Zero-friction UX:** Prism Launcher-inspired step-by-step wizard, integrated Modrinth/CurseForge browser, and direct `.zip` Prism modpack import.
+- **Hardware-aware performance:** Auto-tunes JVM flags (adapted Aikar's G1GC), `server.properties`, Paper/Spigot/Bukkit configs, and optimization mods based on host RAM/CPU.
+- **SSH resilience:** Minecraft servers run detached from the terminal and survive MinePi exit (`q`) and SSH disconnects.
+- **Minimal footprint:** MinePi itself stays under ~25 MB RAM (~5.6 MB idle) and < 2% CPU.
 
 ---
 
-## 3. Project Architecture
+## 2. Build, Verification & Workflow Rules
+- **Language / MSRV:** Rust (`edition = "2021"`, MSRV `1.80+` — avoid stdlib methods introduced after 1.80 such as `is_multiple_of`).
+- **All code, comments, logs, and UI strings must be in English.**
+- **Before finishing any change, always run:**
+  ```bash
+  cargo fmt --check
+  cargo clippy --all-targets -- -D warnings
+  cargo test
+  ```
+  *(If developing on Windows with WSL2, run these inside WSL in the repo directory.)*
+- **Git:** Commit and push to `origin/main` at the end of each completed change.
+
+---
+
+## 3. Codebase Map (Where to Edit)
+
 ```text
-minepi/
-├── Cargo.toml
-├── LICENSE                    # MinePi project license
-├── THIRD_PARTY_NOTICES.md     # Third-party notices and licenses (including itzg/mc-image-helper)
-├── src/
-│   ├── main.rs                # Entry point, panic hook, TUI / subcommand launcher
-│   ├── app.rs                 # Central TUI state machine and event loop
-│   ├── config/                # Global MinePi configuration and paths (~/.local/share/minepi)
-│   ├── hardware/              # Hardware profiler (CPU, ARM/x86, RAM, disk, Java) and recommendation engine
-│   ├── helper/                # Integration with itzg/mc-image-helper (download, invocation, parsing)
-│   ├── providers/             # Modrinth API v2 and CurseForge API v1 clients (unified ModProvider trait)
-│   ├── importer/              # Prism Launcher .zip modpack parser + client mod filtering
-│   ├── server/                # Server lifecycle, JVM flags generator, and server.properties
-│   ├── monitor/               # Background metrics collector (RAM, CPU%, running/stopped status) and state persistence
-│   ├── zerotier/              # ZeroTier virtual LAN integration (join, leave, status, IP discovery)
-│   └── ui/                    # Ratatui widgets, wizard screens, ASCII MinePi banners
+src/
+├── main.rs                  # CLI args (clap), tracing file logger, panic hook, top-level TUI tests
+├── app.rs                   # Central state machine (App, AppScreen, AppEvent) & keyboard handlers
+├── config/mod.rs            # XDG paths (AppPaths) & config.toml (AppConfig, CurseForge key)
+├── hardware/
+│   ├── mod.rs               # Re-exports
+│   ├── probe.rs             # Host profiler (CPU arch/cores, RAM/Swap, disk, /proc/device-tree/model, Java)
+│   └── recommend.rs         # HardwareTier (Tier1Low/Tier2Mid/Tier3High), presets, Mojang version fetcher
+├── helper/mod.rs            # itzg/mc-image-helper (Apache-2.0) download, cache & CLI execution
+├── providers/
+│   ├── mod.rs               # Unified ModProvider trait, dependency resolver & downloader
+│   ├── modrinth.rs          # Modrinth API v2 client (requires MinePi User-Agent)
+│   └── curseforge.rs        # CurseForge API v1 client (graceful fallback if API key is missing)
+├── importer/
+│   ├── mod.rs               # Re-exports
+│   ├── prism.rs             # Prism Launcher .zip parser (instance.cfg, mmc-pack.json) & extractor
+│   └── client_filter.rs     # 3-layer client-only mod filter (JAR metadata, Modrinth hash API, stoplist)
+├── server/
+│   ├── mod.rs               # ServerInstance, ServerStatus
+│   ├── runner.rs            # Detached launch (systemd-run --user + linger / setsid), FIFO console I/O, stop
+│   ├── state.rs             # Atomic state.json persistence & /proc/<pid> reconciliation
+│   └── tune.rs              # Aikar G1GC flags, server.properties, paper/spigot/bukkit configs, start.sh
+├── monitor/mod.rs           # sysinfo host/PID CPU & RSS, SoC temp, SLP online player ping (127.0.0.1)
+├── zerotier/mod.rs          # zerotier-cli wrapper (join, leave, status, IPv4 discovery, installer)
+└── ui/
+    ├── mod.rs               # Adaptive ASCII/7-bit banners, spinners, checkmarks
+    └── screens.rs           # All ratatui screen renderers, footer hints, modals, and toast popups
 ```
 
 ---
 
-## 4. Mandatory Technical Requirements and Constraints
+## 4. How Key Subsystems Work
 
-### 4.1. Integration with `itzg/mc-image-helper` and Copyright Compliance
-- [`itzg/mc-image-helper`](https://github.com/itzg/mc-image-helper) (distributed under the **Apache License 2.0**) is used for downloading server jars, loaders, and modpacks.
-- **License compliance rules:**
-  1. Preserve original `LICENSE` files and copyright notices (Geoff Bourne / `itzg`) in `THIRD_PARTY_NOTICES.md` and distribution packages.
-  2. Do not misrepresent `mc-image-helper` code or binaries as our own; explicitly state usage of `itzg/mc-image-helper (Apache-2.0)` in the "About" screen and `--version`.
-  3. Download the release archive of `mc-image-helper` from GitHub Releases into the local cache (`~/.cache/minepi/tools/mc-image-helper`) and execute it via the host JVM (`java -jar ...` or `bin/mc-image-helper` script).
+### 4.1. TUI State Machine (`src/app.rs` & `src/ui/screens.rs`)
+- **Event loop (`App::run`):** Driven by `tokio::sync::mpsc::UnboundedReceiver<AppEvent>`. Terminal key events, a 1-second `Tick` timer, and background task results all arrive as `AppEvent` variants.
+- **Adding a new screen:**
+  1. Add a variant to `AppScreen` in `src/app.rs`.
+  2. Add its state struct on `App` (initialized in `App::new`).
+  3. Dispatch its keys in `App::handle_key` (note: text-input modes and modals must be checked **before** the global `q`/`a`/`?` match!).
+  4. Render it in `screens::render` and add footer hints in `screens::render_footer` in `src/ui/screens.rs`.
+- **Adding a wizard review field:** Update `ReviewField` (`next`/`prev`), `WizardState`, `handle_review_edit_input`, `handle_wizard_review_keys`, `render_wizard_review`, `ServerTuneParams` (`src/server/tune.rs`), and `test_app_state_navigation` (`src/main.rs`).
 
-### 4.2. Server State and SSH Disconnect Resilience
-- Minecraft servers **must not terminate** upon exiting MinePi or when an SSH session disconnects.
-- Execution must run in a detached process: preferably via `systemd-run --user` (with automatic user lingering check via `loginctl enable-linger`) or `setsid` with SIGHUP traps + named pipes/tail for console input and reading `latest.log`.
-- State of all created servers is persisted in `~/.local/share/minepi/state.json` (ID, name, path, version, loader, PID, port, allocated RAM, status).
-- On startup, MinePi reconciles saved PIDs against live OS processes (`/proc/<pid>/cmdline` containing `java` and server path/label) to accurately restore `Running` / `Stopped` state across host restarts.
+### 4.2. Detached Server Lifecycle (`src/server/`)
+- **Launch (`runner.rs`):** Checks `is_systemd_user_available()` + `ensure_user_linger()` (`loginctl enable-linger`) and launches a transient `systemd-run --user --collect` service; otherwise falls back to `setsid -f` with `trap '' HUP` and closed PTY descriptors (`</dev/null 2>/dev/null`) so servers survive SSH disconnects.
+- **Console I/O:** `.minepi/console.in` (tailed into server stdin) and `.minepi/console.out` (tailed by `ServerConsole`).
+- **State (`state.rs`):** Stored in `~/.local/share/minepi/state.json` via atomic write-and-rename. **Important:** When adding new fields to `ServerInstance`, always annotate them with `#[serde(default = "...")]` so existing `state.json` files remain compatible.
 
-### 4.3. Resource Monitoring
-- The main dashboard and server details card must display live metrics (updated every 1–2 seconds to prevent SBC CPU spikes):
-  - Server status (`RUNNING` / `STOPPED` / `STARTING`).
-  - RAM consumption of the specific server process (RSS in MB/GB and % of allocated `-Xmx`).
-  - CPU usage of the server process (%).
-  - Host summary (free RAM, CPU temperature from `/sys/class/thermal/thermal_zone0/temp` when present).
-  - Online player count queried via lightweight Server List Ping (`Players: X / Y`).
+### 4.3. Monitoring & Player Count (`src/monitor/mod.rs`)
+- `SystemMonitor::sample` collects host RAM/CPU, SoC temperature (`/sys/class/thermal/thermal_zone0/temp`), and per-PID RSS/CPU%.
+- `App::spawn_monitor_sample` runs `sample` in `spawn_blocking`, then asynchronously queries `query_server_players(port)` (Minecraft Server List Ping on `127.0.0.1:<port>`, 400 ms timeout) for all `Running` servers.
 
-### 4.4. SBC Performance Optimization
-- The MinePi process itself must consume minimal resources (< 25 MB RAM, < 2% CPU at idle).
-- Automatically apply performance profiles when creating a server:
-  - **JVM Flags:** Adapted Aikar's Flags for G1GC (leaving at least 512 MB–1 GB RAM for the OS, never allocating 100% RAM; disabling `AlwaysPreTouch` when memory is scarce; taking ARM64 architecture into account).
-  - **World Configuration:** Optimal `view-distance` (6–8 for RPi 4, 8–10 for RPi 5), `simulation-distance` (4–6), `network-compression-threshold=256`.
-  - **Automatic Optimization Mod Recommendations:** For Fabric — Lithium, FerriteCore, Krypton, ModernFix; for Paper/Purpur — pre-tuned `paper-world-defaults.yml` and `bukkit.yml`.
-
-### 4.5. Importing from Prism Launcher (`.zip`)
-- Parse `instance.cfg` and `mmc-pack.json` (extracting Minecraft version and loader UID: `net.fabricmc.fabric-loader`, `net.minecraftforge`, `net.neoforged`, `org.quiltmc.quilt-loader`).
-- **Critical:** Prism Launcher modpacks are client-side. Before copying `mods/` to the server, client-only mods (Sodium, Iris, OptiFine, ModMenu, etc.) must be filtered using three methods:
-  1. Inspecting `.jar` metadata (`fabric.mod.json` -> `"environment": "client"`, `META-INF/mods.toml` -> `clientSideOnly=true`).
-  2. Checking SHA-1/SHA-512 file hashes via the Modrinth Version File API (`server_side == "unsupported"`).
-  3. Local stop-list of known client-side mods + manual confirmation toggle in TUI.
-
-### 4.6. Mod APIs
-- **Modrinth API v2:** Must supply unique `User-Agent: MinePi/<version> (https://github.com/Leronfu/MinePi)`. Filter search by `facets` (MC version, loader, `server_side:required` or `optional`).
-- **CurseForge API v1:** Read API key from `CURSEFORGE_API_KEY` environment variable or config file; if unset, do not crash — gracefully inform the user in the UI and keep Modrinth active.
-
-### 4.7. UI/UX and ASCII Logo
-- Display the volumetric `MinePi` ASCII logo in the header (width ≤ 50 chars to fit standard 80×24 SSH terminals):
-```text
-███╗   ███╗██╗███╗   ██╗███████╗██████╗ ██╗
-████╗ ████║██║████╗  ██║██╔════╝██╔══██╗██║
-██╔████╔██║██║██╔██╗ ██║█████╗  ██████╔╝██║
-██║╚██╔╝██║██║██║╚██╗██║██╔══╝  ██╔═══╝ ██║
-██║ ╚═╝ ██║██║██║ ╚████║███████╗██║     ██║
-╚═╝     ╚═╝╚═╝╚═╝  ╚═══╝╚══════╝╚═╝     ╚═╝
-```
-- Provide `--ascii-safe` flag (or auto-detect non-UTF8 locale) for 7-bit ASCII fallback.
-- Strictly keyboard navigation: `↑/↓/←/→` (plus `hjkl`), `Enter` (select/confirm), `Esc` (back/cancel), `Tab` (switch panel/tab), `/` (search/input), `q` (quit while keeping running servers alive).
+### 4.4. Provisioning, Mods & ZeroTier
+- **Server cores:** `itzg/mc-image-helper` (Apache-2.0) is cached in `~/.cache/minepi/tools/` and invoked via `src/helper/mod.rs`. Always preserve its attribution in `THIRD_PARTY_NOTICES.md`, `--version`, and `render_about`.
+- **Version catalog:** `fetch_mojang_release_versions` in `src/hardware/recommend.rs` fetches Mojang's `version_manifest_v2.json` on startup, falling back to an offline catalog of 40 releases.
+- **ZeroTier:** `src/zerotier/mod.rs` wraps `zerotier-cli` (with `sudo -n` fallback) and exposes `primary_ipv4()` on `App::zerotier.status` for Dashboard `Server Details` and `AppScreen::ZeroTier`.
 
 ---
 
-## 5. Coding Guidelines for AI Agent
-1. **No blocking calls on the UI thread:** All network requests, downloads, and `mc-image-helper` executions run in `tokio::spawn` with progress forwarded to the TUI via `tokio::sync::mpsc`.
-2. **Error Handling:** Use `thiserror` in internal modules and `anyhow` at the top level; avoid `.unwrap()` and `.expect()` in production code (only allowed in tests). All runtime errors must display user-friendly notifications (toast/modal) without breaking terminal raw mode.
-3. **Testability:** Abstract external dependencies (Modrinth/CurseForge APIs, `mc-image-helper`, `/proc` inspection) behind traits to allow comprehensive unit testing without network or physical Raspberry Pi hardware.
-4. **Verification before completing tasks:** Always run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`.
-5. **Git Push:** Push to git at the end of each change.
-6. **Comments & Code:** All text and comments in the codebase must be written in English.
+## 5. Mandatory Coding Invariants
+1. **Never block the UI thread:** All HTTP requests, archive operations, `mc-image-helper` runs, `sysinfo` sampling, and `zerotier-cli` calls must run in `tokio::spawn` / `spawn_blocking` and report back via `AppEvent`.
+2. **Error handling:** Use `thiserror` in library modules and `anyhow` in `main.rs`/`app.rs`. **Never use `.unwrap()` or `.expect()` in non-test code** — surface errors cleanly via `self.show_toast(..., true)` or `AppEvent::ToastError`.
+3. **Testability:** Keep external side effects (mod APIs, `/proc` inspection, JSON/CLI parsers) abstracted or pure so unit tests run offline without a Raspberry Pi, Java, or ZeroTier installed.
+4. **Terminal safety:** Never print to `stdout`/`stderr` while the TUI is active; use `tracing` macros (writes to `~/.local/share/minepi/logs/minepi.log`).
