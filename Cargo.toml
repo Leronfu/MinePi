@@ -1,0 +1,66 @@
+[package]
+name = "minepi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Leronfu"]
+description = "Fast Minecraft server deployment, configuration and monitoring CLI/TUI tool for Linux and SBCs"
+license = "MIT"
+
+[dependencies]
+# TUI & Terminal
+ratatui = "0.29"
+crossterm = { version = "0.28", features = ["event-stream"] }
+
+# Async & Network
+tokio = { version = "1.40", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+
+# System Monitoring & Hardware
+sysinfo = "0.33"
+dirs = "6.0"
+
+# Serialization & Config
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+# Archives & Checksums
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+sha1 = "0.10"
+sha2 = "0.10"
+
+# CLI & Logging
+clap = { version = "4.5", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+
+# Error Handling
+thiserror = "2.0"
+anyhow = "1.0"
+
+[lints.cargo]
+unused_dependencies = "allow"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[package.metadata.deb]
+maintainer = "Leronfu <noreply@github.com>"
+copyright = "2026, Leronfu"
+license-file = ["LICENSE", "4"]
+depends = "$auto"
+recommends = "openjdk-21-jre-headless | openjdk-17-jre-headless"
+section = "utils"
+priority = "optional"
+assets = [
+    ["target/release/minepi", "usr/bin/", "755"],
+    ["LICENSE", "usr/share/doc/minepi/LICENSE", "644"],
+    ["THIRD_PARTY_NOTICES.md", "usr/share/doc/minepi/THIRD_PARTY_NOTICES.md", "644"],
+    ["README.md", "usr/share/doc/minepi/README.md", "644"],
+]
