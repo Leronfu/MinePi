@@ -15,6 +15,20 @@ Designed for headless SSH administration with zero Docker or GUI overhead, MineP
 
 ---
 
+## Screenshots
+
+| Dashboard & Live Monitoring | Host Hardware Profiler |
+| :---: | :---: |
+| ![MinePi Dashboard](images/mainscreeen.png) | ![Host Hardware Analysis](images/firststartscreen.png) |
+| *Live server status, RAM/CPU usage, player count, and host SoC temperature* | *Automatic board, CPU, RAM, storage, and Java runtime detection* |
+
+| Version & Preset Wizard | Server Configuration & Tuning |
+| :---: | :---: |
+| ![Select Minecraft Version](images/minedownloadscreen.png) | ![Review and Install](images/mineconfigscreen.png) |
+| *Hardware-tailored presets or full Mojang release catalog* | *Direct tuning for Port, RAM, Max Players, View & Simulation Distance* |
+
+---
+
 ## Why MinePi?
 
 - **Universal Linux & SBC Support:** Works out of the box on **Ubuntu, Debian, Raspberry Pi OS, Armbian, Arch, WSL2**, and any x86_64 or ARM64 (`aarch64` / `armv7l`) Linux host.
